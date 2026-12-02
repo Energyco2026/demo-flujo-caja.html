@@ -3444,8 +3444,12 @@ function cxcAbiertas(){
     m.estado === 'proyectado' &&
     /Cuentas por Cobrar/i.test(m.cuenta || '') &&
     !esReconocimientoIngresos(m) &&
-    m.origen !== 'hito_cobro_manual'
+    !esHitoCobro(m)
   );
+}
+// Hitos de cobro sin facturar: de SharePoint (hito_cobro_manual) o de la app Control de Proyectos.
+function esHitoCobro(m){
+  return !!m && (m.origen === 'hito_cobro_manual' || m.origen === 'control_proyectos_hito');
 }
 // Igual que esReconocimientoIngresos, pero para filas de las vistas del
 // Agente Financiero (Ingresos clientes/7 días/Servicios) que no siempre
@@ -3742,7 +3746,7 @@ function serviciosBase(){
   const deVendedora = cobServicios
     .filter(x => esVendedoraServicios(x.vendedor))
     .map(x => Object.assign({}, x, { _m: buscarMovimientoPorFactura(x.factura, x.cliente) }))
-    .filter(x => x._m && x._m.origen !== 'hito_cobro_manual' && !esReconocimientoPorTexto(x.factura, x.cliente) && !esReconocimientoIngresos(x._m));
+    .filter(x => x._m && !esHitoCobro(x._m) && !esReconocimientoPorTexto(x.factura, x.cliente) && !esReconocimientoIngresos(x._m));
   // Se agregan los saldos iniciales pequeños sin duplicar si alguno ya
   // vino por la vendedora.
   const ids = new Set(deVendedora.map(x => x._m.id));
@@ -7678,7 +7682,7 @@ function tituloCase(texto){
 // Fila en la que cae cada movimiento.
 function filaSemanal(m){
   if(m.monto > 0){
-    if(m.origen === 'hito_cobro_manual' || m.origen === 'control_proyectos_hito') return 'Hitos de cobro (sin facturar)';
+    if(esHitoCobro(m)) return 'Hitos de cobro (sin facturar)';
     if(/Cuentas por Cobrar/i.test(m.cuenta || '')) return 'Facturas por cobrar';
     return 'Otros ingresos';
   }
