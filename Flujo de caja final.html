@@ -1467,7 +1467,12 @@ const CORREOS_COBRANZAS = new Set([
 const CORREOS_COBRANZAS_SERVICIOS = new Set([
   'mpineyro@energycontrolsa.com',
 ]);
-let rolActual = null; // 'completo' | 'cobranzas' | 'cobranzas_servicios'
+// Rol "solo_lectura": solo ve la pestaña Flujo de caja general, sin editar
+// nada (no marca pagado, no cambia fechas/bancos/montos, no agrega ni borra).
+const CORREOS_SOLO_LECTURA = new Set([
+  'dmoposa@energycontrolsa.com',
+]);
+let rolActual = null; // 'completo' | 'cobranzas' | 'cobranzas_servicios' | 'solo_lectura'
 // Únicos correos que pueden cambiar la fecha de una obligación financiera
 // (SRI, IESS, sueldos, DECEVALE, préstamos), y solo registrando la
 // negociación. Para autorizar a otra persona, agrega su correo aquí.
@@ -1490,12 +1495,13 @@ function puedeGestionarHitos(){ return CORREOS_GESTIONAN_HITOS.has(usuarioActual
 function veAuditoriaHitos(){ return usuarioActual === CORREO_AUDITORIA_HITOS; }
 
 function correoAutorizado(email){
-  return CORREOS_AUTORIZADOS.has(email) || CORREOS_COBRANZAS.has(email) || CORREOS_COBRANZAS_SERVICIOS.has(email);
+  return CORREOS_AUTORIZADOS.has(email) || CORREOS_COBRANZAS.has(email) || CORREOS_COBRANZAS_SERVICIOS.has(email) || CORREOS_SOLO_LECTURA.has(email);
 }
 function rolDeCorreo(email){
   if(CORREOS_AUTORIZADOS.has(email)) return 'completo';
   if(CORREOS_COBRANZAS.has(email)) return 'cobranzas';
   if(CORREOS_COBRANZAS_SERVICIOS.has(email)) return 'cobranzas_servicios';
+  if(CORREOS_SOLO_LECTURA.has(email)) return 'solo_lectura';
   return null;
 }
 
@@ -1878,6 +1884,12 @@ function mostrarDashboard(){
     });
     const btnBitGeneral = document.getElementById('btnVerBitacoraGeneral');
     if(btnBitGeneral) btnBitGeneral.style.display = 'none';
+  }
+  // Rol solo_lectura: únicamente la pestaña Flujo de caja (general).
+  if(rolActual === 'solo_lectura'){
+    document.querySelectorAll('.view-tab').forEach(btn=>{
+      if(btn.dataset.view !== 'flujo') btn.style.display = 'none';
+    });
   }
   // Pestaña "Auditoría de hitos": solo visible para smaya.
   const tabAudHitos = document.getElementById('tabAuditoriaHitos');
