@@ -395,6 +395,10 @@
   #semMatriz tr.sem-seccion.proy td{background:#FFF1E0; color:#A85A12;}
   #semMatriz tr.sem-saldo-proy td{background:#FDF1D6; font-weight:700;}
   #semMatriz tr.sem-proy-revisar td:first-child{color:#A85A12; font-style:italic;}
+  #semMatriz tr.sem-proy-fila td:first-child{cursor:pointer;}
+  #semMatriz tr.sem-proy-fila td:first-child .flecha{display:inline-block; width:14px; color:#A85A12;}
+  #semMatriz tr.sem-proy-sub td{background:#FFFBF4; font-size:12px;}
+  #semMatriz tr.sem-proy-sub td:first-child{padding-left:34px; color:var(--muted);}
   .sem-aviso{margin:0 20px 18px; background:#FDF1D6; color:#7A5410; border-radius:8px; padding:11px 14px; font-size:13px; line-height:1.6;}
   .sem-aviso b{color:#5C3D06;}
   .sem-aviso button{margin-left:6px; border:1px solid #E0C48A; background:#fff; border-radius:6px; padding:3px 10px; cursor:pointer; font-size:12.5px; font-weight:600;}
@@ -3151,6 +3155,20 @@ function ajusteManualBanco(banco){
     .reduce((s, m) => s + m.monto, 0);
 }
 
+// Cupo de sobregiro autorizado por banco (clave = número de cuenta).
+// Permite asignar pagos hasta "saldo real + cupo" sin registrar un ingreso ficticio.
+// Para cambiar el cupo, edita el monto aquí y vuelve a subir el archivo.
+const CUPO_SOBREGIRO = {
+  '5512786': 50000,   // Banco Pacífico Cta. Cte. # 5512786
+};
+function cupoSobregiro(banco){
+  const txt = String(banco || '');
+  for(const [cuenta, cupo] of Object.entries(CUPO_SOBREGIRO)){
+    if(txt.includes(cuenta)) return Number(cupo) || 0;
+  }
+  return 0;
+}
+
 function saldoRealBanco(banco){
   return (Number(bancosBase[banco]) || 0) + ajusteManualBanco(banco);
 }
@@ -3175,6 +3193,7 @@ function renderBancos(){
       <div style="font-size:10px; color:var(--projected); text-transform:uppercase; letter-spacing:.04em; margin-top:8px;">Saldo real estimado hoy</div>
       <div class="nums" style="font-size:15px; font-weight:600; color:${saldoReal<0?'var(--bad)':'var(--projected)'};">${fmtMoney(saldoReal)}</div>
       ${ajuste !== 0 ? `<div style="font-size:10px; color:var(--muted);">Incluye ${fmtMoney(Math.abs(ajuste))} marcado hoy, aún sin registrar en Odoo</div>` : ''}
+      ${cupoSobregiro(banco) ? `<div style="font-size:10px; color:var(--muted); margin-top:4px;">Cupo sobregiro ${fmtMoney(cupoSobregiro(banco))} · Disponible para pagos <b style="color:${saldoReal + cupoSobregiro(banco) < 0 ? 'var(--bad)' : 'var(--projected)'};">${fmtMoney(saldoReal + cupoSobregiro(banco))}</b></div>` : ''}
       <div class="banco-proj nums">${proyectado30>=0?'+':''}${fmtMoney(proyectado30)} proyectado (30d)</div>
     `;
     grid.appendChild(card);
@@ -5448,8 +5467,11 @@ function attachHandlers(){
       // Solo se valida flujo para egresos (montos negativos) asignados a un banco real.
       if(nuevoBanco && m.monto < 0){
         const saldoReal = saldoRealBanco(nuevoBanco);
-        if(saldoReal + m.monto < 0){
-          alert(`No se puede guardar: ${nuevoBanco} tiene un saldo real estimado hoy de ${fmtMoney(saldoReal)} y este pago es de ${fmtMoney(Math.abs(m.monto))}. No alcanza el flujo en ese banco.`);
+        const cupo = cupoSobregiro(nuevoBanco);
+        if(saldoReal + cupo + m.monto < 0){
+          alert(`No se puede guardar: ${nuevoBanco} tiene un saldo real estimado hoy de ${fmtMoney(saldoReal)}` +
+            (cupo ? ` más ${fmtMoney(cupo)} de cupo de sobregiro (disponible ${fmtMoney(saldoReal + cupo)})` : '') +
+            ` y este pago es de ${fmtMoney(Math.abs(m.monto))}. No alcanza el flujo en ese banco.`);
           e.target.value = bancoAnterior;
           return;
         }
@@ -7753,6 +7775,7 @@ function semItemsProyectos(incluirPPA){
     }));
 }
 let semProyPidiendo = false;
+const semProyAbiertas = new Set();
 
 function poblarFiltroBancoSemanal(){
   const sel = document.getElementById('semFiltroBanco');
@@ -7834,7 +7857,7 @@ function calcularMatrizSemanal(){
   // Solo lo que NO está en movimientos: cuotas "Por pagar" de la app (sin OC/factura,
   // sin "Pagar" todavía) y OC confirmadas en Odoo sin pago programado (forma de pago
   // sugerida). Hitos y OC con pago ya están arriba: no se vuelven a sumar.
-  const proy = { estado: 'off', filas: [], sinFecha: [], porPeriodo: [] };
+  const proy = { estado: 'off', filas: [], sinFecha: [], porPeriodo: [], subs: {} };
   const quiereProy = esRolCompleto() && document.getElementById('semIncluirProyectos').checked;
   if(quiereProy){
     if(!fpCuotas || !fpHitos) proy.estado = 'cargando';
@@ -7849,6 +7872,10 @@ function calcularMatrizSemanal(){
           (per === 'vencido' ? ' — fecha pasada (revisar)' : '');
         filasProy.add(fila);
         (semCeldas[fila + '|' + per] = semCeldas[fila + '|' + per] || []).push(m);
+        // Desglose por proyecto (clave: fila##proyecto)
+        const sub = fila + '##' + String(m.po || 'Sin proyecto').replace(/[|#]/g, ' ');
+        (proy.subs[fila] = proy.subs[fila] || new Set()).add(sub);
+        (semCeldas[sub + '|' + per] = semCeldas[sub + '|' + per] || []).push(m);
         (semCeldas['__TOTAL_PROY__|' + per] = semCeldas['__TOTAL_PROY__|' + per] || []).push(m);
       });
       const orden = ['Presupuesto de proyectos sin OC', 'Presupuesto de proyectos sin OC — fecha pasada (revisar)',
@@ -7909,7 +7936,13 @@ function renderSemanal(){
   if(d.proy.estado === 'ok'){
     html += `<tr class="sem-seccion proy"><td colspan="${cols}">Proyectos por comprometer — aún no están en tu flujo general</td></tr>`;
     html += d.proy.filas.length
-      ? d.proy.filas.map(f => `<tr class="${/revisar/.test(f) ? 'sem-proy-revisar' : ''}"><td>${escapeHTML(f)}</td>${P.map(p => celdaMonto(f, p)).join('')}</tr>`).join('')
+      ? d.proy.filas.map(f => {
+          const abierta = semProyAbiertas.has(f);
+          const subs = [...(d.proy.subs[f] || [])].sort((a, b) => a.localeCompare(b, 'es', {numeric:true}));
+          let h = `<tr class="sem-proy-fila ${/revisar/.test(f) ? 'sem-proy-revisar' : ''}" data-proy-fila="${escapeHTML(f)}"><td><span class="flecha">${abierta ? '▾' : '▸'}</span>${escapeHTML(f)} <span style="color:var(--muted);font-size:11px;">(${subs.length} proy.)</span></td>${P.map(p => celdaMonto(f, p)).join('')}</tr>`;
+          if(abierta) h += subs.map(sb => `<tr class="sem-proy-sub"><td>${escapeHTML(sb.split('##')[1])}</td>${P.map(p => celdaMonto(sb, p)).join('')}</tr>`).join('');
+          return h;
+        }).join('')
       : `<tr><td colspan="${cols}" class="vacio" style="text-align:left;">No hay presupuesto de proyectos pendiente fuera del flujo general.</td></tr>`;
     html += `<tr class="sem-total"><td>Total proyectos por comprometer</td>${P.map(p => celdaMonto('__TOTAL_PROY__', p, ' neg')).join('')}</tr>`;
     html += `<tr class="sem-saldo-proy"><td>Saldo final si se paga lo de proyectos</td>${d.proy.porPeriodo.map((r, i) =>
@@ -7924,6 +7957,11 @@ function renderSemanal(){
   // Saldos negativos en rojo
   body.querySelectorAll('tr.sem-saldo td.nums, tr.sem-saldo-proy td.nums').forEach(td => { if(td.textContent.startsWith('-')) td.style.color = 'var(--bad)'; });
   body.querySelectorAll('td[data-celda]').forEach(td => td.addEventListener('click', () => abrirDetalleSemanal(td.dataset.celda)));
+  body.querySelectorAll('tr[data-proy-fila] td:first-child').forEach(td => td.addEventListener('click', () => {
+    const f = td.parentElement.dataset.proyFila;
+    semProyAbiertas.has(f) ? semProyAbiertas.delete(f) : semProyAbiertas.add(f);
+    renderSemanal();
+  }));
 
   // Aviso de CxP vencidas +90 días
   const aviso = document.getElementById('semAviso');
@@ -7954,7 +7992,8 @@ function renderSemanal(){
 }
 
 function abrirDetalleSemanal(clave){
-  const [fila, per] = clave.split('|');
+  const [filaRaw, per] = clave.split('|');
+  const fila = filaRaw.includes('##') ? filaRaw.split('##')[1] + ' · ' + filaRaw.split('##')[0] : filaRaw;
   const p = (semExportData?.periodos || []).find(x => x.key === per);
   const nombreFila = fila === '__TOTAL_ING__' ? 'Total ingresos' : fila === '__TOTAL_EGR__' ? 'Total egresos' : fila === '__TOTAL_PROY__' ? 'Total proyectos por comprometer' : fila;
   mostrarDetalleSemanal(`${nombreFila} · ${p ? p.titulo + ' (' + p.sub + ')' : ''}`, semCeldas[clave] || [], false);
