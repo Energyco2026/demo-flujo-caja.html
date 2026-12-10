@@ -1701,6 +1701,7 @@ const CATEGORIAS_OBLIGACION = [
   { clave: 'sueldos',   nombre: 'Sueldos' },
   { clave: 'decevale',  nombre: 'DECEVALE (emisión de obligaciones)' },
   { clave: 'prestamos', nombre: 'Préstamos bancarios' },
+  { clave: 'factoring', nombre: 'Factoring' },
   { clave: 'otros',     nombre: 'Otros impostergables' },
 ];
 const NOMBRE_CATEGORIA_OBLIGACION = Object.fromEntries(CATEGORIAS_OBLIGACION.map(c => [c.clave, c.nombre]));
@@ -1719,6 +1720,9 @@ function categoriaObligacion(m){
   // Cargos bancarios, ISD, tarjetas y sobregiros no son obligaciones
   // financieras aunque el proveedor sea un banco.
   if(/comisiones bancarias|cargos? bancarios?|\bisd\b|tarjeta|\bvisa\b|diners|sobregiro/.test(cuenta + ' ' + concepto)) return null;
+
+  // Factoring (Cessio): el script de Python lo reclasifica a la cuenta "Pasivo - Factoring ...".
+  if(/factoring/.test(cuenta)) return 'factoring';
 
   if(prov === 'decevale' || /obligaciones por pagar .*emision|emision (de )?obligaciones/.test(cuenta + ' ' + concepto)) return 'decevale';
   if(prov === 'sri' || /impuestos por pagar - sri/.test(cuenta)) return 'sri';
@@ -7717,6 +7721,7 @@ function tituloCase(texto){
 function filaSemanal(m){
   if(m.monto > 0){
     if(esHitoCobro(m)) return 'Hitos de cobro (sin facturar)';
+    if(/factoring/i.test(m.cuenta || '')) return 'Factoring (desembolsos)';
     if(/Cuentas por Cobrar/i.test(m.cuenta || '')) return 'Facturas por cobrar';
     return 'Otros ingresos';
   }
@@ -7726,6 +7731,7 @@ function filaSemanal(m){
   if(c === 'iess') return 'IESS';
   if(c === 'sueldos') return 'Sueldos';
   if(c === 'decevale') return 'DECEVALE (emisión de obligaciones)';
+  if(c === 'factoring') return 'Factoring';
   if(c === 'otros') return 'Otros impostergables';
   if(m.origen === 'oc_forma_pago' || m.origen === 'anticipo_oc_manual') return 'Órdenes de compra';
   if(m.origen === 'control_proyectos_pago') return 'Proyectos (enviados a pagar)';
@@ -7733,9 +7739,9 @@ function filaSemanal(m){
   if(m.origen === 'manual') return 'Movimientos manuales';
   return 'Otros egresos';
 }
-const ORDEN_INGRESOS = ['Facturas por cobrar', 'Hitos de cobro (sin facturar)', 'Otros ingresos'];
+const ORDEN_INGRESOS = ['Facturas por cobrar', 'Hitos de cobro (sin facturar)', 'Factoring (desembolsos)', 'Otros ingresos'];
 const ORDEN_EGRESOS = ['Facturas de proveedores', 'Órdenes de compra', 'Proyectos (enviados a pagar)', 'Sueldos', 'IESS', 'SRI',
-  'DECEVALE (emisión de obligaciones)', '__PRESTAMOS__', 'Otros impostergables', 'Movimientos manuales', 'Otros egresos'];
+  'DECEVALE (emisión de obligaciones)', '__PRESTAMOS__', 'Factoring', 'Otros impostergables', 'Movimientos manuales', 'Otros egresos'];
 
 function ordenarFilas(nombres, orden){
   const fijos = orden.filter(n => n !== '__PRESTAMOS__' && nombres.includes(n));
